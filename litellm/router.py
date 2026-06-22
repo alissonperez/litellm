@@ -8116,10 +8116,6 @@ class Router:
             embedding_model=embedding_model,
             litellm_router_instance=self,
         )
-        if deployment.model_name in self.auto_routers:
-            raise ValueError(
-                f"Auto-router deployment {deployment.model_name} already exists. Please use a different model name."
-            )
         self.auto_routers[deployment.model_name] = autor_router
 
     def _is_complexity_router_deployment(self, litellm_params: LiteLLM_Params) -> bool:
@@ -8171,10 +8167,6 @@ class Router:
             litellm_router_instance=self,
             complexity_router_config=complexity_router_config,
         )
-        if deployment.model_name in self.complexity_routers:
-            raise ValueError(
-                f"Complexity-router deployment {deployment.model_name} already exists. Please use a different model name."
-            )
         self.complexity_routers[deployment.model_name] = complexity_router
 
     def _is_adaptive_router_deployment(self, litellm_params: LiteLLM_Params) -> bool:
@@ -8360,10 +8352,6 @@ class Router:
             litellm_router_instance=self,
             quality_router_config=quality_router_config,
         )
-        if deployment.model_name in self.quality_routers:
-            raise ValueError(
-                f"Quality-router deployment {deployment.model_name} already exists. Please use a different model name."
-            )
         self.quality_routers[deployment.model_name] = quality_router
 
     def deployment_is_active_for_environment(self, deployment: Deployment) -> bool:

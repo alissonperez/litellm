@@ -4901,3 +4901,103 @@ def test_is_deployment_blocked_static_helper_reflects_blocked_flag():
         )
         is True
     )
+
+
+@pytest.mark.parametrize(
+    "model_name,litellm_params_extra,routers_attr",
+    [
+        (
+            "auto_router/complexity_router/test-router",
+            {
+                "complexity_router_default_model": "gpt-4o-mini",
+                "complexity_router_config": {
+                    "tiers": {
+                        "SIMPLE": "gpt-4o-mini",
+                        "MEDIUM": "gpt-4o",
+                        "COMPLEX": "claude-sonnet-4-20250514",
+                        "REASONING": "o1-preview",
+                    }
+                },
+            },
+            "complexity_routers",
+        ),
+        (
+            "auto_router/quality_router/test-router",
+            {
+                "quality_router_default_model": "gpt-4o-mini",
+                "quality_router_config": {
+                    "available_models": ["gpt-4o-mini", "gpt-4o"],
+                    "default_model": "gpt-4o-mini",
+                },
+            },
+            "quality_routers",
+        ),
+        (
+            "auto_router/test-router",
+            {
+                "auto_router_config": json.dumps(
+                    {
+                        "routes": [
+                            {
+                                "name": "gpt-4o-mini",
+                                "description": "Route A",
+                                "utterances": ["sample text"],
+                            }
+                        ]
+                    }
+                ),
+                "auto_router_default_model": "gpt-4o-mini",
+                "auto_router_embedding_model": "text-embedding-3-small",
+            },
+            "auto_routers",
+        ),
+    ],
+)
+def test_auto_router_deployment_survives_delete_then_upsert(
+    model_name, litellm_params_extra, routers_attr
+):
+    """
+    Regression test: deleting an auto-router deployment from `model_list` (as the
+    30s `add_deployment_job` sync and `clear_cache()` on any model edit both do)
+    and then re-adding it via `upsert_deployment` used to drop it from
+    `get_model_names()`/`model_list` permanently, even though it kept routing
+    traffic via the never-cleared `complexity_routers`/`quality_routers`/
+    `auto_routers` dict. The `init_*_router_deployment` guard raised when the
+    model_name already existed in that dict; `upsert_deployment` swallows the
+    exception (ignore_invalid_deployments=True), so the deployment never made it
+    back into `model_list`.
+    """
+    from litellm.types.router import Deployment, LiteLLM_Params
+
+    router = litellm.Router(
+        model_list=[
+            {
+                "model_name": "gpt-4o-mini",
+                "litellm_params": {"model": "openai/gpt-4o-mini"},
+            }
+        ],
+        ignore_invalid_deployments=True,
+    )
+
+    deployment = Deployment(
+        model_name=model_name,
+        litellm_params=LiteLLM_Params(model=model_name, **litellm_params_extra),
+        model_info={"id": "test-router-id"},
+    )
+
+    router.add_deployment(deployment=deployment)
+    assert model_name in router.get_model_names()
+    assert model_name in getattr(router, routers_attr)
+
+    # Simulate a reload: the deployment is removed from model_list (as both the
+    # periodic add_deployment_job sync and clear_cache() do), but the
+    # routers_attr dict above is left untouched, then the same deployment is
+    # re-added/upserted from the source of truth (DB/config).
+    router.delete_deployment(id="test-router-id")
+    assert model_name not in router.get_model_names()
+    assert model_name in getattr(router, routers_attr)
+
+    router.upsert_deployment(deployment=deployment)
+
+    assert model_name in router.get_model_names()
+    assert model_name in getattr(router, routers_attr)
